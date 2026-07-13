@@ -1,0 +1,1 @@
+need : pip install pygame
