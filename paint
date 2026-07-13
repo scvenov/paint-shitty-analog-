@@ -1,0 +1,192 @@
+import pygame
+import sys
+
+pygame.init()
+
+WIDTH, HEIGHT = 1024, 720
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Paint")
+clock = pygame.time.Clock()
+
+# Цвета
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+GRAY = (240, 240, 240)
+DARK_GRAY = (200, 200, 200)
+ACCENT = (0, 122, 255)
+
+# Холст
+canvas_w, canvas_h = 820, 520
+canvas = pygame.Surface((canvas_w, canvas_h))
+canvas.fill(WHITE)
+
+zoom = 1.0
+canvas_offset_x = 110
+canvas_offset_y = 160
+
+current_tool = "brush"
+brush_size = 8
+current_color = BLACK
+start_pos = None
+drawing = False
+last_pos = None
+
+palette_colors = [
+    (0,0,0),(128,128,128),(128,0,0),(128,128,0),(0,128,0),(0,128,128),(0,0,128),(128,0,128),
+    (255,255,255),(192,192,192),(255,0,0),(255,255,0),(0,255,0),(0,255,255),(0,0,255),(255,0,255)
+]
+
+def draw_toolbar():
+    pygame.draw.rect(screen, GRAY, (0, 0, WIDTH, 110))
+    pygame.draw.line(screen, DARK_GRAY, (0, 110), (WIDTH, 110), 3)
+    
+    font = pygame.font.SysFont("Arial", 28, bold=True)
+    screen.blit(font.render("Paint", True, BLACK), (25, 25))
+    
+    # Инструменты
+    tools = ["brush", "eraser", "line", "rect", "circle"]
+    names = ["Кисть", "Ластик", "Линия", "Прямоугольник", "Круг"]
+    for i, tool in enumerate(tools):
+        x = 180 + i * 105
+        color = ACCENT if current_tool == tool else DARK_GRAY
+        pygame.draw.rect(screen, color, (x, 20, 85, 60), border_radius=8)
+        pygame.draw.rect(screen, BLACK, (x, 20, 85, 60), 2, border_radius=8)
+        txt = pygame.font.SysFont("Arial", 15).render(names[i], True, BLACK)
+        screen.blit(txt, (x + 8, 85))
+
+def get_canvas_pos(screen_pos):
+    x = (screen_pos[0] - canvas_offset_x) / zoom
+    y = (screen_pos[1] - canvas_offset_y) / zoom
+    return int(x), int(y)
+
+def draw_on_canvas(pos, color, size):
+    cx, cy = get_canvas_pos(pos)
+    if 0 <= cx < canvas_w and 0 <= cy < canvas_h:
+        pygame.draw.circle(canvas, color, (cx, cy), int(size//(2*zoom)))
+
+def save_drawing():
+    try:
+        pygame.image.save(canvas, "my_drawing.png")
+        print("✅ Сохранено: my_drawing.png")
+    except Exception as e:
+        print("Ошибка сохранения:", e)
+
+running = True
+while running:
+    mouse_pos = pygame.mouse.get_pos()
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+        # Выбор инструмента
+        if event.type == pygame.MOUSEBUTTONDOWN and event.pos[1] < 110:
+            x = event.pos[0]
+            if 180 < x < 265: current_tool = "brush"
+            elif 285 < x < 370: current_tool = "eraser"
+            elif 390 < x < 475: current_tool = "line"
+            elif 495 < x < 600: current_tool = "rect"
+            elif 615 < x < 710: current_tool = "circle"
+
+        # Палитра
+        if event.type == pygame.MOUSEBUTTONDOWN and 120 < event.pos[1] < 155:
+            for i, col in enumerate(palette_colors):
+                if 25 + i*38 < event.pos[0] < 25 + i*38 + 32:
+                    current_color = col
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if canvas_offset_x < mouse_pos[0] < canvas_offset_x + canvas_w*zoom and \
+               canvas_offset_y < mouse_pos[1] < canvas_offset_y + canvas_h*zoom:
+                drawing = True
+                start_pos = get_canvas_pos(mouse_pos)
+                last_pos = start_pos
+
+                if current_tool == "fill":
+                    try:
+                        cx, cy = start_pos
+                        old_color = canvas.get_at((cx, cy))
+                        if old_color != current_color:
+                            stack = [(cx, cy)]
+                            while stack:
+                                x, y = stack.pop()
+                                if canvas.get_at((x, y)) == old_color:
+                                    canvas.set_at((x, y), current_color)
+                                    for dx, dy in [(-1,0),(1,0),(0,-1),(0,1)]:
+                                        nx, ny = x+dx, y+dy
+                                        if 0 <= nx < canvas_w and 0 <= ny < canvas_h:
+                                            stack.append((nx, ny))
+                    except:
+                        pass
+                    drawing = False
+
+        elif event.type == pygame.MOUSEBUTTONUP:
+            if drawing and start_pos and current_tool in ["line", "rect", "circle"]:
+                cx, cy = get_canvas_pos(mouse_pos)
+                if current_tool == "line":
+                    pygame.draw.line(canvas, current_color, start_pos, (cx, cy), max(1, int(brush_size/zoom)))
+                elif current_tool == "rect":
+                    x1,y1 = start_pos
+                    x2,y2 = cx,cy
+                    pygame.draw.rect(canvas, current_color,
+                        pygame.Rect(min(x1,x2), min(y1,y2), abs(x2-x1), abs(y2-y1)), max(1, int(brush_size/zoom)))
+                elif current_tool == "circle":
+                    radius = int(((cx-start_pos[0])**2 + (cy-start_pos[1])**2)**0.5)
+                    pygame.draw.circle(canvas, current_color, start_pos, radius, max(1, int(brush_size/zoom)))
+            drawing = False
+            start_pos = None
+
+        elif event.type == pygame.MOUSEMOTION and drawing:
+            if current_tool in ["brush", "eraser"]:
+                color = WHITE if current_tool == "eraser" else current_color
+                draw_on_canvas(mouse_pos, color, brush_size)
+                if last_pos:
+                    cx, cy = get_canvas_pos(mouse_pos)
+                    pygame.draw.line(canvas, color, last_pos, (cx, cy), max(1, int(brush_size/zoom)))
+                last_pos = get_canvas_pos(mouse_pos)
+
+        # Зум
+        if event.type == pygame.MOUSEWHEEL:
+            if pygame.key.get_mods() & pygame.KMOD_CTRL:
+                old_zoom = zoom
+                zoom = max(0.5, min(4.0, zoom + event.y * 0.15))
+                # Центрирование зума
+                mx, my = mouse_pos
+                canvas_offset_x = mx - (mx - canvas_offset_x) * (zoom / old_zoom)
+                canvas_offset_y = my - (my - canvas_offset_y) * (zoom / old_zoom)
+            else:
+                brush_size = max(1, min(60, brush_size + event.y * 3))
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_c:
+                canvas.fill(WHITE)
+            if event.key == pygame.K_s and pygame.key.get_mods() & pygame.KMOD_CTRL:
+                save_drawing()
+            if event.key == pygame.K_0:
+                zoom = 1.0
+
+    # Отрисовка
+    screen.fill((230, 230, 235))
+    draw_toolbar()
+
+    # Палитра
+    for i, col in enumerate(palette_colors):
+        pygame.draw.rect(screen, col, (25 + i*38, 125, 32, 28))
+        pygame.draw.rect(screen, BLACK, (25 + i*38, 125, 32, 28), 1)
+
+    # Холст
+    scaled_canvas = pygame.transform.smoothscale(canvas, 
+                    (int(canvas_w * zoom), int(canvas_h * zoom)))
+    screen.blit(scaled_canvas, (canvas_offset_x, canvas_offset_y))
+
+    # Предпросмотр
+    if canvas_offset_x < mouse_pos[0] < canvas_offset_x + canvas_w*zoom and \
+       canvas_offset_y < mouse_pos[1] < canvas_offset_y + canvas_h*zoom:
+        preview_size = int(brush_size * zoom / 2)
+        pygame.draw.circle(screen, current_color if current_tool != "eraser" else WHITE, 
+                         mouse_pos, preview_size, 2)
+
+    pygame.display.flip()
+    clock.tick(120)
+
+pygame.quit()
+sys.exit()
